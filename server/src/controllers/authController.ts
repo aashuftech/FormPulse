@@ -27,6 +27,7 @@ import {
 } from '../services/authActionService.js';
 import { assertEmailDeliveryConfigured, sendAuthEmail } from '../services/emailService.js';
 import { User } from '../models/User.js';
+import { AuthActionToken } from '../models/AuthActionToken.js';
 import { getAuthenticatedUser } from '../middleware/authorization.js';
 
 const paginationNumber = (maximum: number) =>
@@ -115,13 +116,57 @@ function clearAuthCookies(response: Response): void {
   response.clearCookie(env.refreshCookieName, refreshCookieOptions);
 }
 
+const REGISTRATION_MESSAGE = 'Check your email for a verification link';
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 11000
+  );
+}
+
+async function resendVerificationIfUnverified(email: string): Promise<void> {
+  const existing = await User.findOne({ email }).select('_id email emailVerified').lean();
+  if (existing && !existing.emailVerified) {
+    const token = await issueAuthActionToken(existing._id, 'verify-email');
+    await sendAuthEmail('verify-email', existing.email, token).catch(() => undefined);
+  }
+}
+
 export const register: RequestHandler = async (request, response) => {
   const input = validateRegistration(request.body);
   assertEmailDeliveryConfigured();
-  const user = await registerUser(input);
-  const token = await issueAuthActionToken(user._id, 'verify-email');
-  await sendAuthEmail('verify-email', user.email, token);
-  response.status(201).json({ message: 'Check your email for a verification link' });
+
+  // Respond identically whether or not the email is already registered, so the
+  // sign-up form cannot be used to discover which addresses have accounts.
+  const existing = await User.exists({ email: input.email });
+  if (existing) {
+    await resendVerificationIfUnverified(input.email);
+    response.status(201).json({ message: REGISTRATION_MESSAGE });
+    return;
+  }
+
+  let user;
+  try {
+    user = await registerUser(input);
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error;
+    await resendVerificationIfUnverified(input.email);
+    response.status(201).json({ message: REGISTRATION_MESSAGE });
+    return;
+  }
+
+  try {
+    const token = await issueAuthActionToken(user._id, 'verify-email');
+    await sendAuthEmail('verify-email', user.email, token);
+  } catch (error) {
+    // Roll back the new account so the person can simply sign up again,
+    // instead of being left with an unverified account they cannot use.
+    await AuthActionToken.deleteMany({ userId: user._id }).catch(() => undefined);
+    await User.deleteOne({ _id: user._id, emailVerified: false }).catch(() => undefined);
+    throw error;
+  }
+
+  response.status(201).json({ message: REGISTRATION_MESSAGE });
 };
 
 export const verifyEmail: RequestHandler = async (request, response) => {

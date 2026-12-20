@@ -8,6 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "lint": "eslint src --ext .ts",
+    "test": "npm run build && node --test \"tests/*.test.mjs\"",
+    "test:unit": "npm run build && node --test tests/calorie-estimation.test.mjs tests/challenge-progress.test.mjs tests/challenge-validation.test.mjs tests/profile-validation.test.mjs tests/session-pagination.test.mjs tests/settings-validation.test.mjs tests/workout-stats.test.mjs tests/workout-validation.test.mjs",
     "test:authorization": "npm run build && node --test tests/authorization.integration.test.mjs",
     "test:render-serving": "npm run build && node --test tests/render-serving.test.mjs",
     "test:indexes": "npm run build && node --test tests/database-indexes.integration.test.mjs",

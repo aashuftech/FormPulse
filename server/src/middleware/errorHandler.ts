@@ -64,7 +64,7 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
 
   if (exposeDevelopmentDetails) {
     message = error.message;
-  } else if (statusCode === 404) {
+  } else if (statusCode === 404 && !(error instanceof ApiError)) {
     message = 'Route not found';
   }
 
