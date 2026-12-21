@@ -51,7 +51,14 @@ async function requestUrl<T>(url: string, options: RequestInit, skipRefresh = fa
 
   const result = (await response.json().catch(() => ({}))) as { message?: string } & T;
   if (!response.ok) {
-    throw new Error(result.message ?? 'Authentication request failed');
+    if (result.message) throw new Error(result.message);
+    // No JSON body usually means the API never answered (e.g. the backend is not
+    // running and the dev proxy returned 502/504).
+    throw new Error(
+      response.status >= 500
+        ? 'Cannot reach the FormPulse server. Make sure the backend is running.'
+        : 'Authentication request failed',
+    );
   }
   return result;
 }

@@ -8,7 +8,25 @@ type MailTransport = ReturnType<typeof nodemailer.createTransport>;
 
 let transporter: MailTransport | undefined;
 
+// Outside production, a broken or missing SMTP setup must not block sign-up:
+// the link is printed to the server console instead, so local development
+// keeps working even when the mail provider rejects the credentials.
+const canLogLinksInsteadOfSending = env.nodeEnv !== 'production';
+
+function isEmailDeliveryConfigured(): boolean {
+  return (
+    Boolean(env.smtpHost && env.emailFrom) && Boolean(env.smtpUser) === Boolean(env.smtpPassword)
+  );
+}
+
+function logLinkForDevelopment(kind: AuthEmailKind, email: string, url: URL, reason: string): void {
+  console.warn(
+    `[dev] ${reason}. ${kind === 'verify-email' ? 'Verification' : 'Password reset'} link for ${email}:\n  ${url.toString()}`,
+  );
+}
+
 export function assertEmailDeliveryConfigured(): void {
+  if (canLogLinksInsteadOfSending) return;
   if (!env.smtpHost || !env.emailFrom) {
     throw new ApiError(503, 'Email delivery is temporarily unavailable');
   }
@@ -52,6 +70,14 @@ export async function sendAuthEmail(
           ? `${lifetime / 60} minutes`
           : `${lifetime} seconds`;
 
+  if (!isEmailDeliveryConfigured()) {
+    if (canLogLinksInsteadOfSending) {
+      logLinkForDevelopment(kind, email, url, 'SMTP is not configured');
+      return;
+    }
+    throw new ApiError(503, 'Email delivery is temporarily unavailable');
+  }
+
   try {
     await getTransporter().sendMail({
       from: env.emailFrom,
@@ -60,7 +86,13 @@ export async function sendAuthEmail(
       text: `Use this link to ${action}: ${url.toString()}\nThis link expires in ${expiry}.`,
       html: `<p>Use this link to ${action}:</p><p><a href="${url.toString()}">${url.toString()}</a></p><p>This link expires in ${expiry}.</p>`,
     });
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unknown error';
+    console.error(`Sending the ${kind} email failed (${reason})`);
+    if (canLogLinksInsteadOfSending) {
+      logLinkForDevelopment(kind, email, url, 'Email could not be sent');
+      return;
+    }
     throw new ApiError(503, 'Email delivery is temporarily unavailable');
   }
 }
