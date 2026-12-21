@@ -86,6 +86,11 @@ export async function sendAuthEmail(
       text: `Use this link to ${action}: ${url.toString()}\nThis link expires in ${expiry}.`,
       html: `<p>Use this link to ${action}:</p><p><a href="${url.toString()}">${url.toString()}</a></p><p>This link expires in ${expiry}.</p>`,
     });
+    console.info(`Sent the ${kind} email to ${email}`);
+    if (canLogLinksInsteadOfSending) {
+      // Also print the link locally, so a slow or spam-filtered email never blocks testing.
+      logLinkForDevelopment(kind, email, url, 'Email sent');
+    }
   } catch (error) {
     const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unknown error';
     console.error(`Sending the ${kind} email failed (${reason})`);

@@ -60,6 +60,20 @@ export async function registerUser(input: Credentials & { name: string; targetGo
   return user;
 }
 
+// Someone who signs up again before verifying (for example after a typo in the
+// password) gets the new password and details, so the password they just typed
+// is the one that works once they verify. Verified accounts are never changed here.
+export async function updateUnverifiedRegistration(
+  input: Credentials & { name: string; targetGoal: TargetGoal },
+): Promise<IUser | null> {
+  const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+  return User.findOneAndUpdate(
+    { email: input.email, emailVerified: false },
+    { $set: { passwordHash, name: input.name, targetGoal: input.targetGoal } },
+    { new: true, runValidators: true },
+  ).select('_id email');
+}
+
 export async function loginUser(input: Credentials, metadata: SessionMetadata) {
   const user = await User.findOne({ email: input.email }).select(
     '+passwordHash name email emailVerified role athleteLevel experienceYears targetGoal weightKg heightCm joinedDate streakDays weeklyProgressScore',

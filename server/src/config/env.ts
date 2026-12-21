@@ -13,7 +13,9 @@ function getRequiredEnv(name: string, fallback?: string): string {
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 5000),
-  trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? 0),
+  // Render puts one proxy in front of the app and sets RENDER=true, so trust that
+  // hop by default there; otherwise every user shares the proxy's IP address.
+  trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? (process.env.RENDER === 'true' ? 1 : 0)),
   mongoUri: getRequiredEnv('MONGODB_URI'),
   clientUrl: getRequiredEnv('CLIENT_URL', 'http://localhost:5173'),
   jwtSecret: getRequiredEnv('JWT_SECRET'),

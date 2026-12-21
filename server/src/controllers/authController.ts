@@ -6,6 +6,7 @@ import { TARGET_GOALS, type TargetGoal } from '../models/User.js';
 import {
   loginUser,
   registerUser,
+  updateUnverifiedRegistration,
   toUserProfile,
   updateUserProfile,
   getUserSettings,
@@ -124,11 +125,16 @@ function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
-async function resendVerificationIfUnverified(email: string): Promise<void> {
-  const existing = await User.findOne({ email }).select('_id email emailVerified').lean();
-  if (existing && !existing.emailVerified) {
-    const token = await issueAuthActionToken(existing._id, 'verify-email');
-    await sendAuthEmail('verify-email', existing.email, token).catch(() => undefined);
+async function resendVerificationIfUnverified(
+  input: ReturnType<typeof validateRegistration>,
+): Promise<void> {
+  const unverified = await updateUnverifiedRegistration(input);
+  if (unverified) {
+    const token = await issueAuthActionToken(unverified._id, 'verify-email');
+    await sendAuthEmail('verify-email', unverified.email, token).catch(() => undefined);
+  } else if (env.nodeEnv !== 'production') {
+    // The response hides this on purpose; the local terminal can say it.
+    console.info(`[dev] Sign-up for ${input.email} skipped: this account is already verified. Log in instead.`);
   }
 }
 
@@ -140,7 +146,7 @@ export const register: RequestHandler = async (request, response) => {
   // sign-up form cannot be used to discover which addresses have accounts.
   const existing = await User.exists({ email: input.email });
   if (existing) {
-    await resendVerificationIfUnverified(input.email);
+    await resendVerificationIfUnverified(input);
     response.status(201).json({ message: REGISTRATION_MESSAGE });
     return;
   }
@@ -150,7 +156,7 @@ export const register: RequestHandler = async (request, response) => {
     user = await registerUser(input);
   } catch (error) {
     if (!isDuplicateKeyError(error)) throw error;
-    await resendVerificationIfUnverified(input.email);
+    await resendVerificationIfUnverified(input);
     response.status(201).json({ message: REGISTRATION_MESSAGE });
     return;
   }

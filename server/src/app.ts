@@ -13,6 +13,19 @@ import { apiRoutes } from './routes/index.js';
 
 export const app = express();
 
+// When Express serves the frontend itself (one Render service), the browser's
+// Origin is the site's own host. Accept it even if CLIENT_URL is set to another
+// address, so a CLIENT_URL mismatch cannot block login on the live site.
+function isSameOrigin(origin: string, host: string | undefined): boolean {
+  if (!host) return false;
+  try {
+    const url = new URL(origin);
+    return ['http:', 'https:'].includes(url.protocol) && url.host === host;
+  } catch {
+    return false;
+  }
+}
+
 app.set('trust proxy', env.trustProxyHops);
 
 app.use(
@@ -31,16 +44,14 @@ app.use(
 );
 app.use(
   '/api',
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || origin === env.clientUrl) {
-        callback(null, true);
-        return;
-      }
+  cors((request, callback) => {
+    const origin = request.headers.origin;
+    if (!origin || origin === env.clientUrl || isSameOrigin(origin, request.headers.host)) {
+      callback(null, { origin: true, credentials: true });
+      return;
+    }
 
-      callback(new ApiError(403, 'Origin is not allowed'));
-    },
-    credentials: true,
+    callback(new ApiError(403, 'Origin is not allowed'));
   }),
 );
 app.use('/api', apiRateLimit);
